@@ -37,25 +37,29 @@ kbd{background:#1d2540;border:1px solid var(--line);border-radius:5px;padding:1p
 <div class="help">Drive with <kbd>&uarr;</kbd><kbd>&darr;</kbd><kbd>&larr;</kbd><kbd>&rarr;</kbd> or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>. Park near an aircraft and press <kbd>Space</kbd> to hook it,
 tow it into the gate of its colour and press <kbd>Space</kbd> again to release. Don't leave aircraft blocking the taxi lanes - traffic that waits too long ends your shift. <kbd>Enter</kbd> start/next &middot; <kbd>R</kbd> restart.</div>
 <script>
-const cv=document.getElementById('c'),ctx=cv.getContext('2d'),W=960,H=540,ROPE=70,GW=170,GH=95,GY=28;ctx.scale(2,2);
+const cv=document.getElementById('c'),ctx=cv.getContext('2d'),W=960,H=540,GW=170,GH=95,GY=28;ctx.scale(2,2);
 const COL=['#38bdf8','#f472b6','#a3e635','#fb923c'],LET=['A','B','C','D'];
+const SZ={
+ s:{name:'Small Jet',sc:.78,rope:54,rad:22,spd:138,turn:.95},
+ m:{name:'Medium Jet',sc:1,rope:70,rad:28,spd:120,turn:.76},
+ l:{name:'Cargo Plane',sc:1.24,rope:90,rad:34,spd:102,turn:.56}};
 const LV=[
- {name:'Training Apron',time:0,gates:[180,630],ac:[[250,445],[650,455]],lanes:[{y:300,s:60,n:2}],obs:[],
+ {name:'Training Apron',time:0,gates:[180,630],ac:[[250,445,'s'],[650,455,'m']],lanes:[{y:300,s:60,n:2}],obs:[],
   obj:'Objective: Tow 2 aircraft to Gates A & B (no timer)',
-  tip:'Learn to hook (Space) and match aircraft colors to gates'},
- {name:'Rush Hour',time:95,gates:[180,630],ac:[[230,455],[670,455]],lanes:[{y:250,s:75,n:3},{y:350,s:-82,n:3}],
+  tip:'Learn to hook (Space) and feel small vs medium jet handling'},
+ {name:'Rush Hour',time:95,gates:[180,630],ac:[[230,455,'s'],[670,455,'l']],lanes:[{y:250,s:75,n:3},{y:350,s:-82,n:3}],
   obs:[{w:120,h:18,x:420,y:158,ax:220,sp:.6}],
   obj:'Objective: Tow 2 aircraft across 2 lanes within 95s',
-  tip:'Watch the sliding barrier and keep taxi lanes clear'},
- {name:'Night Shift',time:85,night:true,fuel:{x:280,y:44,w:66,h:66},gates:[60,395,730],ac:[[130,450],[470,465],[820,450]],lanes:[{y:250,s:88,n:3},{y:345,s:-96,n:3}],
+  tip:'Large cargo planes use longer ropes and turn much wider'},
+ {name:'Night Shift',time:85,night:true,fuel:{x:280,y:44,w:66,h:66},gates:[60,395,730],ac:[[130,450,'s'],[470,465,'m'],[820,450,'l']],lanes:[{y:250,s:88,n:3},{y:345,s:-96,n:3}],
   obs:[{w:100,h:18,x:260,y:178,ax:0,sp:0},{w:100,h:18,x:600,y:178,ax:0,sp:0}],
   obj:'Objective: Tow 3 aircraft to Gates A-C in 85s (night)',
   tip:'Night mode - follow runway lights and refuel on the apron if low'},
- {name:'Storm Front',time:90,weather:true,slip:true,emg:true,fuel:{x:280,y:44,w:66,h:66},gates:[60,395,730],ac:[[130,455],[470,465],[820,455]],lanes:[{y:225,s:96,n:3},{y:305,s:-104,n:3},{y:385,s:110,n:3}],
+ {name:'Storm Front',time:90,weather:true,slip:true,emg:true,fuel:{x:280,y:44,w:66,h:66},gates:[60,395,730],ac:[[130,455,'s'],[470,465,'l'],[820,455,'m']],lanes:[{y:225,s:96,n:3},{y:305,s:-104,n:3},{y:385,s:110,n:3}],
   obs:[{w:120,h:18,x:300,y:158,ax:190,sp:.7},{w:120,h:18,x:660,y:158,ax:190,sp:.7,ph:3.14}],
   obj:'Objective: Tow 3 aircraft across 3 slick lanes in 90s',
   tip:'Bad weather - rain, fog, slippery drift, emergency lanes & refuel pad'},
- {name:'Midnight Storm',time:105,night:true,weather:true,slip:true,emg:true,fuel:{x:885,y:44,w:64,h:66},gates:[30,255,480,705],ac:[[100,470],[330,470],[560,470],[790,470]],lanes:[{y:225,s:112,n:4},{y:310,s:-120,n:4},{y:395,s:128,n:4}],
+ {name:'Midnight Storm',time:105,night:true,weather:true,slip:true,emg:true,fuel:{x:885,y:44,w:64,h:66},gates:[30,255,480,705],ac:[[100,470,'s'],[330,470,'m'],[560,470,'l'],[790,470,'l']],lanes:[{y:225,s:112,n:4},{y:310,s:-120,n:4},{y:395,s:128,n:4}],
   obs:[{w:115,h:18,x:250,y:158,ax:185,sp:.9},{w:115,h:18,x:700,y:158,ax:185,sp:.9,ph:3.14},{w:16,h:36,x:210,y:450,ax:0,sp:0},{w:16,h:36,x:670,y:450,ax:0,sp:0}],
   obj:'Objective: Tow all 4 aircraft across 3 fast lanes in 105s',
   tip:'FINALE - night storm, slippery handling, emergency lanes & refuel pad'}];
@@ -66,10 +70,10 @@ const RAIN=Array.from({length:140},()=>({x:Math.random()*W,y:Math.random()*H,l:1
 function load(i,keep){Li=i;const d=LV[i];if(!keep)total=0;
  S={d,tug:{x:480,y:505,a:-Math.PI/2,v:0,vx:0,vy:0},hook:null,t:0,score:total,state:'ready',msg:'',cd:0,flash:0,fuel:100,fuelT:0,
  emg:null,emgNext:d.emg?10+Math.random()*9:0,sirenT:0,sirenHi:true,
- ac:d.ac.map((p,k)=>({x:p[0],y:p[1],a:-Math.PI/2,park:false,id:k})),
+ ac:d.ac.map((p,k)=>({x:p[0],y:p[1],sz:p[2]||'m',a:-Math.PI/2,park:false,id:k})),
  veh:d.lanes.flatMap(l=>Array.from({length:l.n},(_,k)=>({x:k*(W+120)/l.n,y:l.y,s:l.s,stop:0}))),
  obs:d.obs.map(o=>({...o,cx:o.x}))};}
-function laneBlocked(ly){const t=S.tug;return Math.abs(t.y-ly)<34||S.ac.some(a=>!a.park&&Math.abs(a.y-ly)<42);}
+function laneBlocked(ly){const t=S.tug;return Math.abs(t.y-ly)<34||S.ac.some(a=>!a.park&&Math.abs(a.y-ly)<14+SZ[a.sz].rad);}
 function hit(cx,cy,r,x,y,w,h){const nx=cl(cx,x,x+w),ny=cl(cy,y,y+h);return Math.hypot(cx-nx,cy-ny)<r;}
 function push(c,r,x,y,w,h){const nx=cl(c.x,x,x+w),ny=cl(c.y,y,y+h);let dx=c.x-nx,dy=c.y-ny,d=Math.hypot(dx,dy);
  if(d>=r)return false;if(d<.01){dx=0;dy=-1;d=1;}c.x=nx+dx/d*r;c.y=ny+dy/d*r;return true;}
@@ -80,7 +84,7 @@ function toggleHook(){if(S.state!=='play')return;const t=S.tug;
    S.score+=100;S.flash=1;SFX.park();sparkle(a.x,a.y);if(S.ac.every(q=>q.park)){const b=S.d.time?Math.round((S.d.time-S.t)*3):Math.max(0,Math.round(90-S.t));S.score+=b;total=S.score;
     end('won',(Li+1<LV.length?'Shift complete!':'All gates cleared!')+'  Time bonus +'+b);}}
   else{S.hook=null;SFX.free();}return;}
- let best=null,bd=95;S.ac.forEach(a=>{if(a.park)return;const d=Math.hypot(a.x-t.x,a.y-t.y);if(d<bd){bd=d;best=a;}});if(best){S.hook=best;SFX.hook();}}
+ let best=null,bd=110;S.ac.forEach(a=>{if(a.park)return;const d=Math.hypot(a.x-t.x,a.y-t.y);if(d<72+SZ[a.sz].rad&&d<bd){bd=d;best=a;}});if(best){S.hook=best;SFX.hook();}}
 function update(dt){
  clock+=dt;S.flash=Math.max(0,S.flash-dt*2);S.cd=Math.max(0,S.cd-dt);P.forEach(q=>{q.x+=q.vx*dt;q.y+=q.vy*dt;q.l-=dt;});P=P.filter(q=>q.l>0);
  if(S.d.weather)RAIN.forEach(r=>{r.x-=r.sp*.32*dt;r.y+=r.sp*dt;if(r.y>H){r.y=-r.l;r.x=Math.random()*(W+180);}if(r.x<-20)r.x+=W+180;});
@@ -88,9 +92,9 @@ function update(dt){
  if(S.state!=='play')return;
  const d=S.d;S.t+=dt;if(d.time&&d.time-S.t<=0)return end('lost','Time is up - gates not cleared!');
  const t=S.tug,up=keys.ArrowUp||keys.w,dn=keys.ArrowDown||keys.s,lf=keys.ArrowLeft||keys.a,rt=keys.ArrowRight||keys.d;
- const mx=S.hook?120:165,acc=d.slip?165:230,drag=d.slip?.9:3;
+ const hz=S.hook?SZ[S.hook.sz]:null,mx=hz?hz.spd:165,acc=d.slip?165:230,drag=d.slip?.9:3;
  if(up)t.v+=acc*dt;else if(dn)t.v-=acc*dt;else t.v*=Math.max(0,1-drag*dt);
- t.v=cl(t.v,-80,mx);t.a+=((rt?1:0)-(lf?1:0))*(d.slip?2.6:2.3)*dt*cl(t.v/70,-1,1);
+ t.v=cl(t.v,-80,mx);t.a+=((rt?1:0)-(lf?1:0))*(d.slip?2.6:2.3)*(hz?hz.turn:1)*dt*cl(t.v/70,-1,1);
  const tvx=Math.cos(t.a)*t.v,tvy=Math.sin(t.a)*t.v;
  if(d.slip){const gp=Math.min(1,3.2*dt);t.vx+=(tvx-t.vx)*gp;t.vy+=(tvy-t.vy)*gp;
   if(Math.hypot(tvx-t.vx,tvy-t.vy)>28&&Math.random()<.6)P.push({x:t.x,y:t.y,vx:(Math.random()-.5)*20,vy:(Math.random()-.5)*20,l:.35,m:.35,c:'148,163,184'});}
@@ -105,9 +109,9 @@ function update(dt){
  if(Math.abs(t.v)>20&&Math.random()<.5)P.push({x:t.x-Math.cos(t.a)*16,y:t.y-Math.sin(t.a)*16,vx:-Math.cos(t.a)*20+(Math.random()-.5)*24,vy:-Math.sin(t.a)*20+(Math.random()-.5)*24,l:.5,m:.5,c:'210,220,240'});
  S.obs.forEach(o=>{if(push(t,14,o.cx,o.y,o.w,o.h)&&d.slip){t.vx*=.7;t.vy*=.7;}});
  S.veh.forEach(v=>{if(push(t,14,v.x-24,v.y-11,48,22)){if(d.slip){t.vx*=.6;t.vy*=.6;}if(S.cd<=0){S.score=Math.max(0,S.score-25);S.cd=1;S.bump=1;SFX.bump();}}});
- if(S.hook){const a=S.hook;let dx=t.x-a.x,dy=t.y-a.y,d=Math.hypot(dx,dy)||1;a.x=t.x-dx/d*ROPE;a.y=t.y-dy/d*ROPE;a.a=Math.atan2(dy,dx);
-  S.obs.forEach(o=>push(a,28,o.cx,o.y,o.w,o.h));a.x=cl(a.x,30,W-30);a.y=cl(a.y,30,H-30);}
- const blockers=[[t.x,t.y,16],...S.ac.filter(a=>!a.park).map(a=>[a.x,a.y,28])];S.maxStop=0;
+ if(S.hook){const a=S.hook,z=SZ[a.sz];let dx=t.x-a.x,dy=t.y-a.y,d=Math.hypot(dx,dy)||1;a.x=t.x-dx/d*z.rope;a.y=t.y-dy/d*z.rope;a.a=Math.atan2(dy,dx);
+  S.obs.forEach(o=>push(a,z.rad,o.cx,o.y,o.w,o.h));a.x=cl(a.x,z.rad+2,W-z.rad-2);a.y=cl(a.y,z.rad+2,H-z.rad-2);}
+ const blockers=[[t.x,t.y,16],...S.ac.filter(a=>!a.park).map(a=>[a.x,a.y,SZ[a.sz].rad])];S.maxStop=0;
  S.veh.forEach(v=>{const dir=Math.sign(v.s),lx=dir>0?v.x+24:v.x-24-55;
   const blk=blockers.some(b=>hit(b[0],b[1],b[2],lx,v.y-13,55,26));
   if(blk)v.stop+=dt;else{v.stop=Math.max(0,v.stop-dt*2);v.x+=v.s*dt;if(v.x>W+60)v.x=-60;if(v.x<-60)v.x=W+60;}
@@ -119,17 +123,19 @@ function update(dt){
   else{const em=S.emg;S.sirenT-=dt;if(S.sirenT<=0){SFX.siren(S.sirenHi);S.sirenHi=!S.sirenHi;S.sirenT=.28;}
    if(!em.run){em.wait-=dt;if(em.wait<=0){if(laneBlocked(em.y))return end('lost','Emergency lane not cleared in 5s!');em.run=true;em.x=em.dir>0?-32:W+32;}}
    else{em.x+=em.dir*380*dt;
-    if(hit(t.x,t.y,14,em.x-28,em.y-12,56,24)||S.ac.some(a=>!a.park&&hit(a.x,a.y,26,em.x-28,em.y-12,56,24)))return end('lost','Blocked emergency vehicle!');
+    if(hit(t.x,t.y,14,em.x-28,em.y-12,56,24)||S.ac.some(a=>!a.park&&hit(a.x,a.y,SZ[a.sz].rad-2,em.x-28,em.y-12,56,24)))return end('lost','Blocked emergency vehicle!');
     if(em.x>W+60||em.x<-60){S.emg=null;S.emgNext=16+Math.random()*10;}}
   }
  }
 }
 function cut(x,y,r,a){const g=lctx.createRadialGradient(x,y,r*.15,x,y,r);g.addColorStop(0,'rgba(0,0,0,'+(a||1)+')');g.addColorStop(1,'rgba(0,0,0,0)');lctx.fillStyle=g;lctx.beginPath();lctx.arc(x,y,r,0,7);lctx.fill();}
 function rr(x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r);}
-function plane(a,col,ghost){ctx.save();ctx.translate(a.x,a.y);ctx.rotate(a.a);ctx.fillStyle='#0007';ctx.beginPath();ctx.ellipse(6,9,52,11,0,0,7);ctx.fill();ctx.globalAlpha=ghost?.9:1;
+function plane(a,col,ghost){const z=SZ[a.sz];ctx.save();ctx.translate(a.x,a.y);ctx.rotate(a.a);ctx.scale(z.sc,z.sc);ctx.fillStyle='#0007';ctx.beginPath();ctx.ellipse(6,9,52,11,0,0,7);ctx.fill();ctx.globalAlpha=ghost?.9:1;
  ctx.fillStyle='#cbd5e1';ctx.beginPath();ctx.moveTo(6,-6);ctx.lineTo(-14,-48);ctx.lineTo(-27,-48);ctx.lineTo(-12,-6);ctx.moveTo(6,6);ctx.lineTo(-14,48);ctx.lineTo(-27,48);ctx.lineTo(-12,6);
  ctx.moveTo(-38,-4);ctx.lineTo(-48,-20);ctx.lineTo(-54,-20);ctx.lineTo(-46,-4);ctx.moveTo(-38,4);ctx.lineTo(-48,20);ctx.lineTo(-54,20);ctx.lineTo(-46,4);ctx.fill();
- ctx.fillStyle='#f1f5f9';rr(-52,-8,100,16,8);ctx.fill();ctx.fillStyle=col;ctx.fillRect(-34,-3,60,6);
+ if(a.sz==='l'){ctx.fillStyle='#475569';ctx.fillRect(-10,-32,12,7);ctx.fillRect(-10,25,12,7);ctx.fillRect(-4,-18,14,7);ctx.fillRect(-4,11,14,7);}
+ else if(a.sz==='m'){ctx.fillStyle='#475569';ctx.fillRect(-6,-24,11,6);ctx.fillRect(-6,18,11,6);}
+ ctx.fillStyle='#f1f5f9';rr(-52,a.sz==='l'?-10:-8,100,a.sz==='l'?20:16,8);ctx.fill();ctx.fillStyle=col;ctx.fillRect(-34,-3,60,6);
  ctx.beginPath();ctx.arc(40,0,4,0,7);ctx.fill();ctx.restore();ctx.globalAlpha=1;}
 function draw(){
  const d=S.d,t=S.tug;
@@ -166,8 +172,8 @@ function draw(){
   ctx.fillStyle=fl?'#3b82f6':'#ef4444';ctx.beginPath();ctx.arc(em.x-2,em.y+4,4,0,7);ctx.fill();}
  // aircraft
  S.ac.forEach(a=>plane(a,COL[a.id],a.park));
- if(S.hook){ctx.strokeStyle='#fbbf24';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(S.hook.x+Math.cos(S.hook.a)*40,S.hook.y+Math.sin(S.hook.a)*40);ctx.lineTo(t.x,t.y);ctx.stroke();}
- else if(S.state==='play'){S.ac.forEach(a=>{if(!a.park&&Math.hypot(a.x-t.x,a.y-t.y)<95){ctx.strokeStyle='#fbbf24';ctx.lineWidth=2;ctx.setLineDash([5,5]);ctx.beginPath();ctx.arc(a.x,a.y,34,0,7);ctx.stroke();ctx.setLineDash([]);}});}
+ if(S.hook){const hs=SZ[S.hook.sz];ctx.strokeStyle='#fbbf24';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(S.hook.x+Math.cos(S.hook.a)*40*hs.sc,S.hook.y+Math.sin(S.hook.a)*40*hs.sc);ctx.lineTo(t.x,t.y);ctx.stroke();}
+ else if(S.state==='play'){S.ac.forEach(a=>{const z=SZ[a.sz];if(!a.park&&Math.hypot(a.x-t.x,a.y-t.y)<72+z.rad){ctx.strokeStyle='#fbbf24';ctx.lineWidth=2;ctx.setLineDash([5,5]);ctx.beginPath();ctx.arc(a.x,a.y,z.rad+6,0,7);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle='#fde68a';ctx.font='700 10px system-ui';ctx.textAlign='center';ctx.fillText(z.name.toUpperCase(),a.x,a.y+z.rad+18);}});}
  P.forEach(q=>{ctx.fillStyle='rgba('+q.c+','+(q.l/q.m)+')';ctx.beginPath();ctx.arc(q.x,q.y,3,0,7);ctx.fill();});
  // tug & headlights
  if(d.night||d.weather){ctx.save();ctx.translate(t.x,t.y);ctx.rotate(t.a);const hg=ctx.createLinearGradient(14,0,185,0);hg.addColorStop(0,'rgba(254,249,195,.28)');hg.addColorStop(1,'rgba(254,249,195,0)');ctx.fillStyle=hg;ctx.beginPath();ctx.moveTo(14,-8);ctx.lineTo(185,-56);ctx.lineTo(185,56);ctx.lineTo(14,8);ctx.closePath();ctx.fill();ctx.restore();}
