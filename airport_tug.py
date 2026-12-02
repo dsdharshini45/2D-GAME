@@ -40,17 +40,25 @@ tow it into the gate of its colour and press <kbd>Space</kbd> again to release. 
 const cv=document.getElementById('c'),ctx=cv.getContext('2d'),W=960,H=540,ROPE=70,GW=170,GH=95,GY=28;ctx.scale(2,2);
 const COL=['#38bdf8','#f472b6','#a3e635','#fb923c'],LET=['A','B','C','D'];
 const LV=[
- {name:'Training Apron',time:0,gates:[180,630],ac:[[250,445],[650,455]],lanes:[{y:300,s:70,n:3}],obs:[],
-  tip:'Tow both aircraft to their gates - no timer pressure'},
- {name:'Rush Hour',time:100,gates:[60,395,730],ac:[[130,450],[470,465],[820,450]],lanes:[{y:250,s:85,n:3},{y:350,s:-95,n:3}],
-  obs:[{w:22,h:100,x:420,y:400,ax:240,sp:.9},{w:130,h:20,x:480,y:150,ax:290,sp:.7}],tip:'Countdown 100s - three gates, two lanes, sliding fences'},
- {name:'Night Shift',time:80,night:true,gates:[60,395,730],ac:[[130,450],[470,465],[820,450]],lanes:[{y:250,s:100,n:4},{y:345,s:-110,n:4}],
-  obs:[{w:100,h:18,x:260,y:178,ax:0,sp:0},{w:100,h:18,x:600,y:178,ax:0,sp:0}],tip:'Night mode: 80s countdown - reduced visibility and runway lights'},
- {name:'Storm Front',time:100,weather:true,slip:true,gates:[60,395,730],ac:[[130,455],[470,465],[820,455]],lanes:[{y:225,s:90,n:3},{y:305,s:-100,n:3},{y:385,s:110,n:3}],
-  obs:[{w:120,h:18,x:300,y:158,ax:200,sp:.7},{w:120,h:18,x:660,y:158,ax:200,sp:.7,ph:3.14}],tip:'Bad weather: 100s - rain, fog, slippery tarmac, three lanes'},
- {name:'Midnight Storm',time:105,night:true,weather:true,slip:true,gates:[30,255,480,705],ac:[[100,470],[330,470],[560,470],[790,470]],lanes:[{y:225,s:115,n:4},{y:310,s:-125,n:4},{y:395,s:135,n:4}],
-  obs:[{w:115,h:18,x:250,y:158,ax:185,sp:.95},{w:115,h:18,x:700,y:158,ax:185,sp:.95,ph:3.14},{w:16,h:36,x:210,y:450,ax:0,sp:0},{w:16,h:36,x:670,y:450,ax:0,sp:0}],
-  tip:'FINALE: 105s - 4 aircraft, fast traffic, sliding fences, night storm'}];
+ {name:'Training Apron',time:0,gates:[180,630],ac:[[250,445],[650,455]],lanes:[{y:300,s:60,n:2}],obs:[],
+  obj:'Objective: Tow 2 aircraft to Gates A & B (no timer)',
+  tip:'Learn to hook (Space) and match aircraft colors to gates'},
+ {name:'Rush Hour',time:95,gates:[180,630],ac:[[230,455],[670,455]],lanes:[{y:250,s:75,n:3},{y:350,s:-82,n:3}],
+  obs:[{w:120,h:18,x:420,y:158,ax:220,sp:.6}],
+  obj:'Objective: Tow 2 aircraft across 2 lanes within 95s',
+  tip:'Watch the sliding barrier and keep taxi lanes clear'},
+ {name:'Night Shift',time:85,night:true,gates:[60,395,730],ac:[[130,450],[470,465],[820,450]],lanes:[{y:250,s:88,n:3},{y:345,s:-96,n:3}],
+  obs:[{w:100,h:18,x:260,y:178,ax:0,sp:0},{w:100,h:18,x:600,y:178,ax:0,sp:0}],
+  obj:'Objective: Tow 3 aircraft to Gates A-C in 85s (night)',
+  tip:'Night mode - follow runway lights and headlights around fixed barriers'},
+ {name:'Storm Front',time:90,weather:true,slip:true,gates:[60,395,730],ac:[[130,455],[470,465],[820,455]],lanes:[{y:225,s:96,n:3},{y:305,s:-104,n:3},{y:385,s:110,n:3}],
+  obs:[{w:120,h:18,x:300,y:158,ax:190,sp:.7},{w:120,h:18,x:660,y:158,ax:190,sp:.7,ph:3.14}],
+  obj:'Objective: Tow 3 aircraft across 3 slick lanes in 90s',
+  tip:'Bad weather - rain, fog, and slippery tarmac drift across 3 lanes'},
+ {name:'Midnight Storm',time:105,night:true,weather:true,slip:true,gates:[30,255,480,705],ac:[[100,470],[330,470],[560,470],[790,470]],lanes:[{y:225,s:112,n:4},{y:310,s:-120,n:4},{y:395,s:128,n:4}],
+  obs:[{w:115,h:18,x:250,y:158,ax:185,sp:.9},{w:115,h:18,x:700,y:158,ax:185,sp:.9,ph:3.14},{w:16,h:36,x:210,y:450,ax:0,sp:0},{w:16,h:36,x:670,y:450,ax:0,sp:0}],
+  obj:'Objective: Tow all 4 aircraft across 3 fast lanes in 105s',
+  tip:'FINALE - night storm, slippery handling, fast traffic & sliding fences'}];
 let Li=0,S,keys={},clock=0,last=performance.now(),total=0;
 const cl=(v,a,b)=>Math.max(a,Math.min(b,v));
 const lcv=document.createElement('canvas');lcv.width=W;lcv.height=H;const lctx=lcv.getContext('2d');
@@ -173,13 +181,17 @@ function draw(){
  ctx.textAlign='right';ctx.font='11px system-ui';ctx.fillStyle='#8c97b5';ctx.fillText('TRAFFIC BLOCK',W-150,H-23);
  const m=cl((S.maxStop||0)/4,0,1);ctx.fillStyle='#26304a';rr(W-140,H-31,110,10,5);ctx.fill();ctx.fillStyle=m>.7?'#ef4444':m>.4?'#fbbf24':'#34d399';rr(W-140,H-31,Math.max(2,110*m),10,5);ctx.fill();
  if(S.flash>0){ctx.fillStyle='rgba(52,211,153,'+S.flash*.18+')';ctx.fillRect(0,0,W,H);}
+ if(!menu&&S.state==='play'&&S.t<4){const a=cl((4-S.t)/.8,0,1);ctx.save();ctx.globalAlpha=a;ctx.font='600 13px system-ui';
+  const tw=ctx.measureText(d.obj).width+28;ctx.fillStyle='rgba(10,14,23,.86)';rr(W/2-tw/2,4,tw,22,11);ctx.fill();
+  ctx.strokeStyle='#fbbf2488';ctx.lineWidth=1;ctx.stroke();ctx.fillStyle='#fde68a';ctx.textAlign='center';ctx.fillText(d.obj,W/2,19);ctx.restore();}
  // overlay
  if(menu){drawMenu();}else if(S.state==='pause'){ctx.fillStyle='#000a';ctx.fillRect(0,0,W,H);ctx.textAlign='center';ctx.fillStyle='#fbbf24';ctx.font='700 34px system-ui';ctx.fillText('PAUSED',W/2,250);ctx.fillStyle='#8c97b5';ctx.font='13px system-ui';ctx.fillText('Press P or tap to resume',W/2,280);}else if(S.state!=='play'){ctx.fillStyle='#000b';ctx.fillRect(0,0,W,H);ctx.textAlign='center';
   const c=S.state==='won'?'#34d399':S.state==='lost'?'#f87171':'#fbbf24';ctx.fillStyle=c;ctx.font='700 34px system-ui';
-  ctx.fillText(S.state==='ready'?'LEVEL '+(Li+1)+': '+d.name.toUpperCase():S.state==='won'?'WELL TOWED!':'SHIFT FAILED',W/2,215);
-  ctx.fillStyle='#e8ecf8';ctx.font='16px system-ui';
-  ctx.fillText(S.state==='ready'?d.tip:S.msg,W/2,252);
-  ctx.fillStyle='#8c97b5';ctx.font='13px system-ui';ctx.fillText(S.state==='won'?'Final score '+S.score+' - press Enter':'Press Enter or the button to '+(S.state==='lost'?'retry':'begin'),W/2,284);}
+  ctx.fillText(S.state==='ready'?'LEVEL '+(Li+1)+': '+d.name.toUpperCase():S.state==='won'?'WELL TOWED!':'SHIFT FAILED',W/2,205);
+  ctx.fillStyle='#e8ecf8';ctx.font='600 16px system-ui';
+  ctx.fillText(S.state==='ready'?d.obj:S.msg,W/2,242);
+  if(S.state==='ready'){ctx.fillStyle='#cbd5e1';ctx.font='14px system-ui';ctx.fillText(d.tip,W/2,270);}
+  ctx.fillStyle='#8c97b5';ctx.font='13px system-ui';ctx.fillText(S.state==='won'?'Final score '+S.score+' - press Enter':'Press Enter or the button to '+(S.state==='lost'?'retry':'begin'),W/2,S.state==='ready'?302:278);}
  document.getElementById('go').textContent=S.state==='play'?'Playing':S.state==='won'?(Li+1<LV.length?'Next Level':'Play Again'):S.state==='lost'?'Retry':'Start';
 }
 function advance(){if(menu){load(0);S.state='play';menu=false;return;}if(S.state==='pause'){pause();return;}if(S.state==='ready')S.state='play';else if(S.state==='lost')load(Li,true);else if(S.state==='won'){Li+1<LV.length?load(Li+1,true):load(0);}}
