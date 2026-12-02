@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""G0774: Airport Tug - run `python airport_tug.py` (Python 3.8+, no installs)."""
+import http.server, socketserver, threading, webbrowser
+
+HTML = r"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Airport Tug</title>
+<style>
+:root{--bg:#0a0e17;--card:#131a2a;--line:#25304a;--txt:#e8ecf8;--mut:#8c97b5;--acc:#fbbf24}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;min-height:100vh;background:radial-gradient(circle at 50% 0,#18213a,var(--bg));color:var(--txt);
+font-family:Inter,system-ui,Segoe UI,Roboto,sans-serif;display:flex;flex-direction:column;align-items:center;padding:12px;gap:10px;user-select:none}
+header{width:100%;max-width:960px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px}
+h1{font-size:clamp(16px,3vw,22px);margin:0}h1 span{color:var(--acc)}
+.tag{font-size:12px;color:var(--mut)}
+#wrap{width:100%;max-width:960px;border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 10px 40px #0009}
+canvas{display:block;width:100%;height:auto;touch-action:none}
+.bar{width:100%;max-width:960px;display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+button{background:var(--card);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px 18px;font-size:14px;cursor:pointer;transition:.15s;touch-action:none}
+button:hover{border-color:var(--acc)}button:active,button.on{transform:scale(.95);background:#222c46}
+button.p{background:var(--acc);color:#2a1d00;border-color:var(--acc);font-weight:700}
+#pad{display:none;width:100%;max-width:960px;justify-content:space-between;align-items:center;padding:0 6px}
+#pad .g{display:flex;gap:8px}#pad button{width:64px;height:64px;font-size:22px;padding:0}
+@media (pointer:coarse){#pad{display:flex}}
+.help{max-width:960px;font-size:12.5px;color:var(--mut);text-align:center;line-height:1.7}
+kbd{background:#1d2540;border:1px solid var(--line);border-radius:5px;padding:1px 6px;color:var(--txt)}
+</style></head><body>
+<header><h1>G0774 &middot; <span>Airport Tug</span></h1><div class="tag">Vehicle &middot; Medium</div></header>
+<div id="wrap"><canvas id="c" width="1920" height="1080"></canvas></div>
+<div id="pad">
+ <div class="g"><button data-k="left">&#9664;</button><button data-k="right">&#9654;</button></div>
+ <button id="hk" class="p" style="width:96px">HOOK</button>
+ <div class="g"><button data-k="down">&#9660;</button><button data-k="up">&#9650;</button></div>
+</div>
+<div class="bar"><button id="go" class="p">Start</button><button id="hb">Hook / Release (Space)</button><button id="ps">Pause (P)</button><button id="mu">Sound: On</button><button id="rs">Restart</button><button id="mn">Menu</button></div>
+<div class="help">Drive with <kbd>&uarr;</kbd><kbd>&darr;</kbd><kbd>&larr;</kbd><kbd>&rarr;</kbd> or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>. Park near an aircraft and press <kbd>Space</kbd> to hook it,
+tow it into the gate of its colour and press <kbd>Space</kbd> again to release. Don't leave aircraft blocking the taxi lanes - traffic that waits too long ends your shift. <kbd>Enter</kbd> start/next &middot; <kbd>R</kbd> restart.</div>
+<script>
+const cv=document.getElementById('c'),ctx=cv.getContext('2d'),W=960,H=540,ROPE=70,GW=170,GH=95,GY=28;ctx.scale(2,2);
+const COL=['#38bdf8','#f472b6','#a3e635','#fb923c'],LET=['A','B','C','D'];
+const LV=[
+ {name:'Training Apron',time:0,gates:[180,630],ac:[[250,445],[650,455]],lanes:[{y:300,s:70,n:3}],obs:[],
+  tip:'Tow both aircraft to their gates - no timer pressure'},
+ {name:'Rush Hour',time:100,gates:[60,395,730],ac:[[130,450],[470,465],[820,450]],lanes:[{y:250,s:85,n:3},{y:350,s:-95,n:3}],
+  obs:[{w:22,h:100,x:420,y:400,ax:240,sp:.9},{w:130,h:20,x:480,y:150,ax:290,sp:.7}],tip:'Countdown 100s - three gates, two lanes, sliding fences'},
+ {name:'Night Shift',time:95,gates:[60,395,730],ac:[[130,450],[470,465],[820,450]],lanes:[{y:250,s:100,n:4},{y:345,s:-110,n:4}],
+  obs:[{w:100,h:18,x:260,y:178,ax:0,sp:0},{w:100,h:18,x:600,y:178,ax:0,sp:0}],tip:'Countdown 95s - faster traffic and fixed barriers'},
+ {name:'Crosswind',time:105,gates:[60,395,730],ac:[[130,455],[470,465],[820,455]],lanes:[{y:225,s:90,n:3},{y:305,s:-100,n:3},{y:385,s:110,n:3}],
+  obs:[{w:120,h:18,x:300,y:158,ax:200,sp:.7},{w:120,h:18,x:660,y:158,ax:200,sp:.7,ph:3.14}],tip:'Countdown 105s - three lanes, opposing sliding fences'},
+ {name:'Cargo Rush',time:130,gates:[30,255,480,705],ac:[[100,455],[330,465],[560,455],[790,465]],lanes:[{y:250,s:85,n:3},{y:340,s:-95,n:3}],
+  obs:[{w:120,h:18,x:480,y:158,ax:300,sp:.6}],tip:'Countdown 130s - four aircraft, four gates'},
+ {name:'Peak Hour',time:125,gates:[30,255,480,705],ac:[[100,470],[330,470],[560,470],[790,470]],lanes:[{y:225,s:95,n:4},{y:310,s:-105,n:4},{y:395,s:115,n:4}],
+  obs:[{w:110,h:18,x:250,y:158,ax:180,sp:.8},{w:110,h:18,x:700,y:158,ax:180,sp:.8,ph:3.14}],tip:'Countdown 125s - four aircraft, three busy lanes'}];
+let Li=0,S,keys={},clock=0,last=performance.now(),total=0;
+const cl=(v,a,b)=>Math.max(a,Math.min(b,v));
+function load(i,keep){Li=i;const d=LV[i];if(!keep)total=0;
+ S={d,tug:{x:480,y:505,a:-Math.PI/2,v:0},hook:null,t:0,score:total,state:'ready',msg:'',cd:0,flash:0,
+ ac:d.ac.map((p,k)=>({x:p[0],y:p[1],a:-Math.PI/2,park:false,id:k})),
+ veh:d.lanes.flatMap(l=>Array.from({length:l.n},(_,k)=>({x:k*(W+120)/l.n,y:l.y,s:l.s,stop:0}))),
+ obs:d.obs.map(o=>({...o,cx:o.x}))};}
+function hit(cx,cy,r,x,y,w,h){const nx=cl(cx,x,x+w),ny=cl(cy,y,y+h);return Math.hypot(cx-nx,cy-ny)<r;}
+function push(c,r,x,y,w,h){const nx=cl(c.x,x,x+w),ny=cl(c.y,y,y+h);let dx=c.x-nx,dy=c.y-ny,d=Math.hypot(dx,dy);
+ if(d>=r)return false;if(d<.01){dx=0;dy=-1;d=1;}c.x=nx+dx/d*r;c.y=ny+dy/d*r;return true;}
+function end(st,msg){S.state=st;S.msg=msg;S.hook=null;if(st==='won'){SFX.win();saveBest();}else SFX.lose();}
+function toggleHook(){if(S.state!=='play')return;const t=S.tug;
+ if(S.hook){const a=S.hook,g=S.d.gates[a.id];
+  if(a.x>g&&a.x<g+GW&&a.y>GY&&a.y<GY+GH+25){a.park=true;a.x=g+GW/2;a.y=GY+GH/2+5;a.a=-Math.PI/2;S.hook=null;
+   S.score+=100;S.flash=1;SFX.park();sparkle(a.x,a.y);if(S.ac.every(q=>q.park)){const b=S.d.time?Math.round((S.d.time-S.t)*3):Math.max(0,Math.round(90-S.t));S.score+=b;total=S.score;
+    end('won',(Li+1<LV.length?'Shift complete!':'All gates cleared!')+'  Time bonus +'+b);}}
+  else{S.hook=null;SFX.free();}return;}
+ let best=null,bd=95;S.ac.forEach(a=>{if(a.park)return;const d=Math.hypot(a.x-t.x,a.y-t.y);if(d<bd){bd=d;best=a;}});if(best){S.hook=best;SFX.hook();}}
+function update(dt){
+ clock+=dt;S.flash=Math.max(0,S.flash-dt*2);S.cd=Math.max(0,S.cd-dt);P.forEach(q=>{q.x+=q.vx*dt;q.y+=q.vy*dt;q.l-=dt;});P=P.filter(q=>q.l>0);
+ S.obs.forEach(o=>o.cx=o.x+Math.sin(clock*o.sp+(o.ph||0))*o.ax);
+ if(S.state!=='play')return;
+ S.t+=dt;if(S.d.time&&S.d.time-S.t<=0)return end('lost','Time is up - gates not cleared!');
+ const t=S.tug,up=keys.ArrowUp||keys.w,dn=keys.ArrowDown||keys.s,lf=keys.ArrowLeft||keys.a,rt=keys.ArrowRight||keys.d;
+ const mx=S.hook?120:165;
+ if(up)t.v+=230*dt;else if(dn)t.v-=230*dt;else t.v*=Math.max(0,1-3*dt);
+ t.v=cl(t.v,-80,mx);t.a+=((rt?1:0)-(lf?1:0))*2.3*dt*cl(t.v/70,-1,1);
+ t.x+=Math.cos(t.a)*t.v*dt;t.y+=Math.sin(t.a)*t.v*dt;t.x=cl(t.x,16,W-16);t.y=cl(t.y,16,H-16);
+ if(Math.abs(t.v)>20&&Math.random()<.5)P.push({x:t.x-Math.cos(t.a)*16,y:t.y-Math.sin(t.a)*16,vx:-Math.cos(t.a)*20+(Math.random()-.5)*24,vy:-Math.sin(t.a)*20+(Math.random()-.5)*24,l:.5,m:.5,c:'210,220,240'});
+ S.obs.forEach(o=>push(t,14,o.cx,o.y,o.w,o.h));
+ S.veh.forEach(v=>{if(push(t,14,v.x-24,v.y-11,48,22)&&S.cd<=0){S.score=Math.max(0,S.score-25);S.cd=1;S.bump=1;SFX.bump();}});
+ if(S.hook){const a=S.hook;let dx=t.x-a.x,dy=t.y-a.y,d=Math.hypot(dx,dy)||1;a.x=t.x-dx/d*ROPE;a.y=t.y-dy/d*ROPE;a.a=Math.atan2(dy,dx);
+  S.obs.forEach(o=>push(a,28,o.cx,o.y,o.w,o.h));a.x=cl(a.x,30,W-30);a.y=cl(a.y,30,H-30);}
+ const blockers=[[t.x,t.y,16],...S.ac.filter(a=>!a.park).map(a=>[a.x,a.y,28])];S.maxStop=0;
+ S.veh.forEach(v=>{const dir=Math.sign(v.s),lx=dir>0?v.x+24:v.x-24-55;
+  const blk=blockers.some(b=>hit(b[0],b[1],b[2],lx,v.y-13,55,26));
+  if(blk)v.stop+=dt;else{v.stop=Math.max(0,v.stop-dt*2);v.x+=v.s*dt;if(v.x>W+60)v.x=-60;if(v.x<-60)v.x=W+60;}
+  S.maxStop=Math.max(S.maxStop,v.stop);});
+ if(S.maxStop>4)end('lost','Traffic blocked too long!');else if(S.maxStop>2.5){warnT-=dt;if(warnT<=0){SFX.warn();warnT=.5;}}
+}
+function rr(x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r);}
+function plane(a,col,ghost){ctx.save();ctx.translate(a.x,a.y);ctx.rotate(a.a);ctx.fillStyle='#0007';ctx.beginPath();ctx.ellipse(6,9,52,11,0,0,7);ctx.fill();ctx.globalAlpha=ghost?.9:1;
+ ctx.fillStyle='#cbd5e1';ctx.beginPath();ctx.moveTo(6,-6);ctx.lineTo(-14,-48);ctx.lineTo(-27,-48);ctx.lineTo(-12,-6);ctx.moveTo(6,6);ctx.lineTo(-14,48);ctx.lineTo(-27,48);ctx.lineTo(-12,6);
+ ctx.moveTo(-38,-4);ctx.lineTo(-48,-20);ctx.lineTo(-54,-20);ctx.lineTo(-46,-4);ctx.moveTo(-38,4);ctx.lineTo(-48,20);ctx.lineTo(-54,20);ctx.lineTo(-46,4);ctx.fill();
+ ctx.fillStyle='#f1f5f9';rr(-52,-8,100,16,8);ctx.fill();ctx.fillStyle=col;ctx.fillRect(-34,-3,60,6);
+ ctx.beginPath();ctx.arc(40,0,4,0,7);ctx.fill();ctx.restore();ctx.globalAlpha=1;}
+function draw(){
+ const d=S.d,t=S.tug;
+ const bg=ctx.createLinearGradient(0,0,0,H);if(Li){bg.addColorStop(0,'#2d2347');bg.addColorStop(1,'#141a2e');}else{bg.addColorStop(0,'#26335a');bg.addColorStop(1,'#192238');}ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+ ctx.strokeStyle='#202a40';ctx.lineWidth=1;for(let x=0;x<W;x+=40){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();}
+ for(let y=0;y<H;y+=40){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
+ ctx.fillStyle='#0f1524';ctx.fillRect(0,0,W,GY+GH+22);ctx.fillStyle='#2b3555';ctx.fillRect(0,GY+GH+22,W,4);
+ for(let x=10;x<W;x+=34){ctx.fillStyle=Li?'#fde68a':'#7dd3fc';ctx.globalAlpha=.55+.25*Math.sin(x);ctx.fillRect(x,4,22,8);}ctx.globalAlpha=1;ctx.fillStyle='#fbbf2455';ctx.fillRect(0,GY+GH+27,W,2);
+ // lanes
+ d.lanes.forEach(l=>{ctx.fillStyle='#232c44';ctx.fillRect(0,l.y-26,W,52);ctx.fillStyle='#ffffff22';ctx.fillRect(0,l.y-26,W,2);ctx.fillRect(0,l.y+24,W,2);ctx.strokeStyle='#fbbf2466';ctx.setLineDash([16,14]);ctx.lineWidth=2;
+  ctx.beginPath();ctx.moveTo(0,l.y);ctx.lineTo(W,l.y);ctx.stroke();ctx.setLineDash([]);});
+ // gates
+ d.gates.forEach((g,i)=>{const a=S.ac[i],near=S.hook===a&&a.x>g&&a.x<g+GW&&a.y>GY&&a.y<GY+GH+25;
+  ctx.fillStyle=COL[i]+(near?'55':'18');rr(g,GY,GW,GH,10);ctx.fill();ctx.strokeStyle=COL[i];ctx.lineWidth=near?3:1.5;ctx.setLineDash(near?[]:[8,6]);ctx.stroke();ctx.setLineDash([]);
+  ctx.fillStyle=COL[i];ctx.font='700 13px system-ui';ctx.textAlign='center';ctx.fillText('GATE '+LET[i],g+GW/2,GY+GH+14);});
+ // obstacles
+ S.obs.forEach(o=>{ctx.fillStyle='#ef4444';rr(o.cx,o.y,o.w,o.h,4);ctx.fill();ctx.fillStyle='#fff';
+  for(let k=0;k<Math.max(o.w,o.h);k+=18){ctx.fillRect(o.w>o.h?o.cx+k:o.cx,o.w>o.h?o.y:o.y+k,o.w>o.h?9:o.w,o.w>o.h?o.h:9);}});
+ // vehicles
+ S.veh.forEach(v=>{ctx.fillStyle=v.stop>0?'#fb923c':'#e2e8f0';rr(v.x-24,v.y-11,48,22,5);ctx.fill();ctx.fillStyle='#334155';ctx.fillRect(v.x+(v.s>0?10:-18),v.y-7,8,14);});
+ // aircraft
+ S.ac.forEach(a=>plane(a,COL[a.id],a.park));
+ if(S.hook){ctx.strokeStyle='#fbbf24';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(S.hook.x+Math.cos(S.hook.a)*40,S.hook.y+Math.sin(S.hook.a)*40);ctx.lineTo(t.x,t.y);ctx.stroke();}
+ else if(S.state==='play'){S.ac.forEach(a=>{if(!a.park&&Math.hypot(a.x-t.x,a.y-t.y)<95){ctx.strokeStyle='#fbbf24';ctx.lineWidth=2;ctx.setLineDash([5,5]);ctx.beginPath();ctx.arc(a.x,a.y,34,0,7);ctx.stroke();ctx.setLineDash([]);}});}
+ P.forEach(q=>{ctx.fillStyle='rgba('+q.c+','+(q.l/q.m)+')';ctx.beginPath();ctx.arc(q.x,q.y,3,0,7);ctx.fill();});
+ // tug
+ ctx.save();ctx.translate(t.x,t.y);ctx.rotate(t.a);ctx.fillStyle='#0007';rr(-13,-6,32,20,5);ctx.fill();ctx.fillStyle='#fbbf24';rr(-16,-10,32,20,5);ctx.fill();ctx.fillStyle=Math.sin(clock*10)>0?'#f97316':'#7c2d12';ctx.beginPath();ctx.arc(-8,0,3,0,7);ctx.fill();ctx.fillStyle='#1e293b';ctx.fillRect(2,-7,8,14);ctx.fillStyle='#fff';ctx.fillRect(14,-8,3,4);ctx.fillRect(14,4,3,4);ctx.restore();
+ // HUD
+ ctx.fillStyle='#0009';rr(10,H-46,W-20,36,10);ctx.fill();ctx.textAlign='left';ctx.fillStyle='#e8ecf8';ctx.font='600 14px system-ui';
+ ctx.fillText('Level '+(Li+1)+'/'+LV.length+' - '+d.name,24,H-23);
+ const clk=d.time?Math.max(0,d.time-S.t):S.t;ctx.textAlign='center';ctx.fillStyle=d.time&&clk<15?'#f87171':'#e8ecf8';
+ ctx.fillText((d.time?'TIME LEFT ':'TIME ')+clk.toFixed(1)+'s',W/2-90,H-23);
+ ctx.fillStyle='#fbbf24';ctx.fillText('SCORE '+S.score,W/2+30,H-23);
+ ctx.fillStyle='#e8ecf8';ctx.fillText('PARKED '+S.ac.filter(a=>a.park).length+'/'+S.ac.length,W/2+140,H-23);
+ ctx.textAlign='right';ctx.font='11px system-ui';ctx.fillStyle='#8c97b5';ctx.fillText('TRAFFIC BLOCK',W-150,H-23);
+ const m=cl((S.maxStop||0)/4,0,1);ctx.fillStyle='#26304a';rr(W-140,H-31,110,10,5);ctx.fill();ctx.fillStyle=m>.7?'#ef4444':m>.4?'#fbbf24':'#34d399';rr(W-140,H-31,Math.max(2,110*m),10,5);ctx.fill();
+ if(S.flash>0){ctx.fillStyle='rgba(52,211,153,'+S.flash*.18+')';ctx.fillRect(0,0,W,H);}
+ // overlay
+ if(menu){drawMenu();}else if(S.state==='pause'){ctx.fillStyle='#000a';ctx.fillRect(0,0,W,H);ctx.textAlign='center';ctx.fillStyle='#fbbf24';ctx.font='700 34px system-ui';ctx.fillText('PAUSED',W/2,250);ctx.fillStyle='#8c97b5';ctx.font='13px system-ui';ctx.fillText('Press P or tap to resume',W/2,280);}else if(S.state!=='play'){ctx.fillStyle='#000b';ctx.fillRect(0,0,W,H);ctx.textAlign='center';
+  const c=S.state==='won'?'#34d399':S.state==='lost'?'#f87171':'#fbbf24';ctx.fillStyle=c;ctx.font='700 34px system-ui';
+  ctx.fillText(S.state==='ready'?'LEVEL '+(Li+1)+': '+d.name.toUpperCase():S.state==='won'?'WELL TOWED!':'SHIFT FAILED',W/2,215);
+  ctx.fillStyle='#e8ecf8';ctx.font='16px system-ui';
+  ctx.fillText(S.state==='ready'?d.tip:S.msg,W/2,252);
+  ctx.fillStyle='#8c97b5';ctx.font='13px system-ui';ctx.fillText(S.state==='won'?'Final score '+S.score+' - press Enter':'Press Enter or the button to '+(S.state==='lost'?'retry':'begin'),W/2,284);}
+ document.getElementById('go').textContent=S.state==='play'?'Playing':S.state==='won'?(Li+1<LV.length?'Next Level':'Play Again'):S.state==='lost'?'Retry':'Start';
+}
+function advance(){if(menu){load(0);S.state='play';menu=false;return;}if(S.state==='pause'){pause();return;}if(S.state==='ready')S.state='play';else if(S.state==='lost')load(Li,true);else if(S.state==='won'){Li+1<LV.length?load(Li+1,true):load(0);}}
+let menu=true,P=[],warnT=0,AC=null,eng=null,eg=null,muted=false,best=Array(6).fill(0);
+try{best=JSON.parse(localStorage.getItem('tugBest'))||best;}catch(e){}best=Array.from({length:6},(_,i)=>(best[i]||0));
+function saveBest(){if(S.score>(best[Li]||0)){best[Li]=S.score;try{localStorage.setItem('tugBest',JSON.stringify(best));}catch(e){}}}
+function sparkle(x,y){for(let i=0;i<30;i++){const an=Math.random()*6.28,sp=40+Math.random()*120;P.push({x,y,vx:Math.cos(an)*sp,vy:Math.sin(an)*sp,l:.8,m:.8,c:'251,191,36'});}}
+function aud(){if(AC){if(AC.state==='suspended')AC.resume();return;}try{AC=new(window.AudioContext||window.webkitAudioContext)();eng=AC.createOscillator();eg=AC.createGain();eng.type='sawtooth';eng.frequency.value=50;eg.gain.value=0;eng.connect(eg);eg.connect(AC.destination);eng.start();}catch(e){AC=null;}}
+function tone(f,d,ty,vol,sl){if(!AC||muted)return;const o=AC.createOscillator(),g=AC.createGain(),n=AC.currentTime;o.type=ty||'square';o.frequency.setValueAtTime(f,n);if(sl)o.frequency.exponentialRampToValueAtTime(sl,n+d);g.gain.setValueAtTime(vol||.08,n);g.gain.exponentialRampToValueAtTime(.001,n+d);o.connect(g);g.connect(AC.destination);o.start();o.stop(n+d);}
+const seq=(fs,d,ty,v,gap)=>fs.forEach((f,i)=>setTimeout(()=>tone(f,d,ty,v),i*gap));
+const SFX={hook:()=>tone(520,.08,'square',.07),free:()=>tone(320,.1,'square',.07),bump:()=>tone(140,.25,'sawtooth',.12,50),park:()=>seq([523,659,784,1047],.18,'triangle',.1,90),warn:()=>tone(880,.12,'square',.05),win:()=>setTimeout(()=>seq([392,523,659,784],.25,'triangle',.1,140),500),lose:()=>tone(300,.7,'sawtooth',.1,60)};
+function hum(){const on=!muted&&!menu&&S.state==='play';eg.gain.value=on?.012+.03*Math.abs(S.tug.v)/165:0;eng.frequency.value=45+Math.abs(S.tug.v)*.5;}
+function mute(){muted=!muted;document.getElementById('mu').textContent='Sound: '+(muted?'Off':'On');}
+function pause(){if(S.state==='play')S.state='pause';else if(S.state==='pause')S.state='play';}
+const CARDS=LV.map((_,i)=>({x:45+(i%3)*295,y:175+Math.floor(i/3)*150,w:275,h:130}));
+function drawMenu(){ctx.fillStyle='#000d';ctx.fillRect(0,0,W,H);ctx.textAlign='center';ctx.fillStyle='#fbbf24';ctx.font='800 44px system-ui';ctx.fillText('AIRPORT TUG',W/2,95);
+ ctx.fillStyle='#8c97b5';ctx.font='15px system-ui';ctx.fillText('Move aircraft to gates without blocking other traffic',W/2,128);
+ CARDS.forEach((c,i)=>{const cc=COL[i%4];ctx.fillStyle='#141c30';rr(c.x,c.y,c.w,c.h,14);ctx.fill();ctx.strokeStyle=cc;ctx.lineWidth=2;ctx.stroke();
+  ctx.fillStyle=cc;ctx.font='700 13px system-ui';ctx.fillText('LEVEL '+(i+1),c.x+c.w/2,c.y+28);
+  ctx.fillStyle='#e8ecf8';ctx.font='700 18px system-ui';ctx.fillText(LV[i].name,c.x+c.w/2,c.y+56);
+  ctx.fillStyle='#8c97b5';ctx.font='12px system-ui';ctx.fillText(LV[i].ac.length+' aircraft - '+(LV[i].time?LV[i].time+'s countdown':'no time limit'),c.x+c.w/2,c.y+82);
+  ctx.fillText('Best: '+(best[i]||'-')+'   -   tap to play',c.x+c.w/2,c.y+108);});
+ ctx.fillStyle='#8c97b5';ctx.font='13px system-ui';ctx.fillText('Arrows/WASD drive - Space hook - P pause - M sound - Enter quick start',W/2,500);}
+function loop(n){const dt=Math.min(.05,(n-last)/1000);last=n;update(dt);draw();if(eg&&AC)hum();requestAnimationFrame(loop);}
+const K=e=>e.key.length>1?e.key:e.key.toLowerCase();
+addEventListener('keydown',e=>{const k=K(e);keys[k]=true;aud();
+ if(k===' '){e.preventDefault();if(!e.repeat)toggleHook();}else if(k==='Enter')advance();else if(k==='r')load(Li);else if(k==='p')pause();else if(k==='m')mute();
+ if(k.startsWith('Arrow'))e.preventDefault();});
+addEventListener('keyup',e=>delete keys[K(e)]);
+document.querySelectorAll('[data-k]').forEach(b=>{const k={left:'ArrowLeft',right:'ArrowRight',up:'ArrowUp',down:'ArrowDown'}[b.dataset.k];
+ const on=e=>{e.preventDefault();keys[k]=true;b.classList.add('on');},off=()=>{delete keys[k];b.classList.remove('on');};
+ b.addEventListener('pointerdown',on);['pointerup','pointerleave','pointercancel'].forEach(t=>b.addEventListener(t,off));});
+document.getElementById('go').onclick=advance;document.getElementById('hb').onclick=toggleHook;
+document.getElementById('hk').addEventListener('pointerdown',e=>{e.preventDefault();toggleHook();});
+document.getElementById('rs').onclick=()=>load(Li);document.getElementById('ps').onclick=pause;document.getElementById('mu').onclick=mute;document.getElementById('mn').onclick=()=>{menu=true;load(Li);};
+cv.addEventListener('pointerdown',e=>{aud();if(menu){const r=cv.getBoundingClientRect(),x=(e.clientX-r.left)*W/r.width,y=(e.clientY-r.top)*H/r.height;CARDS.forEach((c,i)=>{if(x>c.x&&x<c.x+c.w&&y>c.y&&y<c.y+c.h){load(i);S.state='play';menu=false;}});return;}if(S.state==='pause')pause();else if(S.state!=='play')advance();});
+load(0);requestAnimationFrame(loop);
+</script></body></html>"""
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        data = HTML.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *a):
+        pass
+
+
+def main():
+    socketserver.TCPServer.allow_reuse_address = True
+    for port in range(8774, 8790):
+        try:
+            srv = socketserver.ThreadingTCPServer(("127.0.0.1", port), Handler)
+            break
+        except OSError:
+            continue
+    else:
+        raise SystemExit("No free port found.")
+    url = f"http://127.0.0.1:{port}"
+    print(f"Airport Tug running at {url}  (Ctrl+C to quit)")
+    threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        print("\nBye!")
+
+
+if __name__ == "__main__":
+    main()
