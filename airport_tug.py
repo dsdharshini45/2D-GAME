@@ -35,7 +35,7 @@ kbd{background:#1d2540;border:1px solid var(--line);border-radius:5px;padding:1p
 </div>
 <div class="bar"><button id="go" class="p">Start</button><button id="hb">Hook / Release (Space)</button><button id="ps">Pause (P)</button><button id="mu">Sound: On</button><button id="rs">Restart</button><button id="mn">Menu</button></div>
 <div class="help">Drive with <kbd>&uarr;</kbd><kbd>&darr;</kbd><kbd>&larr;</kbd><kbd>&rarr;</kbd> or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>. Park near an aircraft and press <kbd>Space</kbd> to hook it,
-tow it into the gate of its colour and press <kbd>Space</kbd> again to release. Don't leave aircraft blocking the taxi lanes - traffic that waits too long ends your shift. <kbd>Enter</kbd> start/next &middot; <kbd>R</kbd> restart.</div>
+tow it into the gate of its colour facing the terminal and press <kbd>Space</kbd> again to park (bonus for perfect alignment). Don't leave aircraft blocking the taxi lanes - traffic that waits too long ends your shift. <kbd>Enter</kbd> start/next &middot; <kbd>R</kbd> restart.</div>
 <script>
 const cv=document.getElementById('c'),ctx=cv.getContext('2d'),W=960,H=540,GW=170,GH=95,GY=28;ctx.scale(2,2);
 const COL=['#38bdf8','#f472b6','#a3e635','#fb923c'],LET=['A','B','C','D'];
@@ -68,11 +68,12 @@ const cl=(v,a,b)=>Math.max(a,Math.min(b,v));
 const lcv=document.createElement('canvas');lcv.width=W;lcv.height=H;const lctx=lcv.getContext('2d');
 const RAIN=Array.from({length:140},()=>({x:Math.random()*W,y:Math.random()*H,l:10+Math.random()*14,sp:380+Math.random()*160}));
 function load(i,keep){Li=i;const d=LV[i];if(!keep)total=0;
- S={d,tug:{x:480,y:505,a:-Math.PI/2,v:0,vx:0,vy:0},hook:null,t:0,score:total,state:'ready',msg:'',cd:0,flash:0,fuel:100,fuelT:0,
+ S={d,tug:{x:480,y:505,a:-Math.PI/2,v:0,vx:0,vy:0},hook:null,t:0,score:total,state:'ready',msg:'',cd:0,flash:0,fuel:100,fuelT:0,hint:'',hintT:0,
  emg:null,emgNext:d.emg?10+Math.random()*9:0,sirenT:0,sirenHi:true,
  ac:d.ac.map((p,k)=>({x:p[0],y:p[1],sz:p[2]||'m',a:-Math.PI/2,park:false,id:k})),
  veh:d.lanes.flatMap(l=>Array.from({length:l.n},(_,k)=>({x:k*(W+120)/l.n,y:l.y,s:l.s,stop:0}))),
  obs:d.obs.map(o=>({...o,cx:o.x}))};}
+function angDiff(a,b){let d=(a-b+Math.PI)%(Math.PI*2);if(d<0)d+=Math.PI*2;return Math.abs(d-Math.PI);}
 function laneBlocked(ly){const t=S.tug;return Math.abs(t.y-ly)<34||S.ac.some(a=>!a.park&&Math.abs(a.y-ly)<14+SZ[a.sz].rad);}
 function hit(cx,cy,r,x,y,w,h){const nx=cl(cx,x,x+w),ny=cl(cy,y,y+h);return Math.hypot(cx-nx,cy-ny)<r;}
 function push(c,r,x,y,w,h){const nx=cl(c.x,x,x+w),ny=cl(c.y,y,y+h);let dx=c.x-nx,dy=c.y-ny,d=Math.hypot(dx,dy);
@@ -80,13 +81,18 @@ function push(c,r,x,y,w,h){const nx=cl(c.x,x,x+w),ny=cl(c.y,y,y+h);let dx=c.x-nx
 function end(st,msg){S.state=st;S.msg=msg;S.hook=null;if(st==='won'){SFX.win();saveBest();}else SFX.lose();}
 function toggleHook(){if(S.state!=='play')return;const t=S.tug;
  if(S.hook){const a=S.hook,g=S.d.gates[a.id];
-  if(a.x>g&&a.x<g+GW&&a.y>GY&&a.y<GY+GH+25){a.park=true;a.x=g+GW/2;a.y=GY+GH/2+5;a.a=-Math.PI/2;S.hook=null;
-   S.score+=100;S.flash=1;SFX.park();sparkle(a.x,a.y);if(S.ac.every(q=>q.park)){const b=S.d.time?Math.round((S.d.time-S.t)*3):Math.max(0,Math.round(90-S.t));S.score+=b;total=S.score;
+  if(a.x>g&&a.x<g+GW&&a.y>GY&&a.y<GY+GH+25){
+   const diff=angDiff(a.a,-Math.PI/2);
+   if(diff>.62){S.hook=null;SFX.warn();S.hint='Nose must face terminal to park!';S.hintT=2.2;return;}
+   const perf=diff<=.14;a.park=true;a.x=g+GW/2;a.y=GY+GH/2+5;a.a=-Math.PI/2;S.hook=null;
+   S.score+=perf?150:100;S.flash=1;SFX.park();sparkle(a.x,a.y);
+   if(perf){sparkle(a.x,a.y-12);S.hint='PERFECT ALIGNMENT +50!';S.hintT=2;}
+   if(S.ac.every(q=>q.park)){const b=S.d.time?Math.round((S.d.time-S.t)*3):Math.max(0,Math.round(90-S.t));S.score+=b;total=S.score;
     end('won',(Li+1<LV.length?'Shift complete!':'All gates cleared!')+'  Time bonus +'+b);}}
   else{S.hook=null;SFX.free();}return;}
  let best=null,bd=110;S.ac.forEach(a=>{if(a.park)return;const d=Math.hypot(a.x-t.x,a.y-t.y);if(d<72+SZ[a.sz].rad&&d<bd){bd=d;best=a;}});if(best){S.hook=best;SFX.hook();}}
 function update(dt){
- clock+=dt;S.flash=Math.max(0,S.flash-dt*2);S.cd=Math.max(0,S.cd-dt);P.forEach(q=>{q.x+=q.vx*dt;q.y+=q.vy*dt;q.l-=dt;});P=P.filter(q=>q.l>0);
+ clock+=dt;S.flash=Math.max(0,S.flash-dt*2);S.cd=Math.max(0,S.cd-dt);S.hintT=Math.max(0,S.hintT-dt);P.forEach(q=>{q.x+=q.vx*dt;q.y+=q.vy*dt;q.l-=dt;});P=P.filter(q=>q.l>0);
  if(S.d.weather)RAIN.forEach(r=>{r.x-=r.sp*.32*dt;r.y+=r.sp*dt;if(r.y>H){r.y=-r.l;r.x=Math.random()*(W+180);}if(r.x<-20)r.x+=W+180;});
  S.obs.forEach(o=>o.cx=o.x+Math.sin(clock*o.sp+(o.ph||0))*o.ax);
  if(S.state!=='play')return;
@@ -149,8 +155,12 @@ function draw(){
   ctx.beginPath();ctx.moveTo(0,l.y);ctx.lineTo(W,l.y);ctx.stroke();ctx.setLineDash([]);});
  // gates
  d.gates.forEach((g,i)=>{const a=S.ac[i],near=S.hook===a&&a.x>g&&a.x<g+GW&&a.y>GY&&a.y<GY+GH+25;
-  ctx.fillStyle=COL[i]+(near?'55':'18');rr(g,GY,GW,GH,10);ctx.fill();ctx.strokeStyle=COL[i];ctx.lineWidth=near?3:1.5;ctx.setLineDash(near?[]:[8,6]);ctx.stroke();ctx.setLineDash([]);
-  ctx.fillStyle=COL[i];ctx.font='700 13px system-ui';ctx.textAlign='center';ctx.fillText('GATE '+LET[i],g+GW/2,GY+GH+14);});
+  const diff=near?angDiff(a.a,-Math.PI/2):9,ok=near&&diff<=.62,perf=near&&diff<=.14;
+  const gc=near?(!ok?'#f87171':perf?'#fbbf24':COL[i]):COL[i];
+  ctx.fillStyle=gc+(near?'44':'18');rr(g,GY,GW,GH,10);ctx.fill();ctx.strokeStyle=gc;ctx.lineWidth=near?3:1.5;ctx.setLineDash(near?[]:[8,6]);ctx.stroke();ctx.setLineDash([]);
+  if(!a.park){ctx.strokeStyle=gc+'aa';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(g+GW/2-9,GY+20);ctx.lineTo(g+GW/2,GY+10);ctx.lineTo(g+GW/2+9,GY+20);ctx.stroke();}
+  ctx.fillStyle=gc;ctx.font='700 13px system-ui';ctx.textAlign='center';
+  ctx.fillText(near?(!ok?'TURN NOSE UP':perf?'PERFECT! SPACE':'SPACE TO PARK'):'GATE '+LET[i],g+GW/2,GY+GH+14);});
  // refuel station
  if(d.fuel){const fp=d.fuel,on=t.x>fp.x-8&&t.x<fp.x+fp.w+8&&t.y>fp.y-8&&t.y<fp.y+fp.h+8;
   ctx.fillStyle=on?'rgba(34,197,94,.28)':'rgba(16,185,129,.12)';rr(fp.x,fp.y,fp.w,fp.h,10);ctx.fill();
@@ -240,6 +250,9 @@ function draw(){
  if(!menu&&S.state==='play'&&S.t<4&&!S.emg){const a=cl((4-S.t)/.8,0,1);ctx.save();ctx.globalAlpha=a;ctx.font='600 13px system-ui';
   const tw=ctx.measureText(d.obj).width+28;ctx.fillStyle='rgba(10,14,23,.86)';rr(W/2-tw/2,4,tw,22,11);ctx.fill();
   ctx.strokeStyle='#fbbf2488';ctx.lineWidth=1;ctx.stroke();ctx.fillStyle='#fde68a';ctx.textAlign='center';ctx.fillText(d.obj,W/2,19);ctx.restore();}
+ if(!menu&&S.state==='play'&&S.hintT>0){const a=cl(S.hintT/.5,0,1),gd=S.hint.includes('+50');ctx.save();ctx.globalAlpha=a;ctx.font='700 13px system-ui';
+  const hw=ctx.measureText(S.hint).width+28;ctx.fillStyle=gd?'rgba(20,83,45,.92)':'rgba(127,29,29,.92)';rr(W/2-hw/2,H-76,hw,24,12);ctx.fill();
+  ctx.strokeStyle=gd?'#fbbf24':'#f87171';ctx.lineWidth=1.5;ctx.stroke();ctx.fillStyle=gd?'#fde68a':'#fecaca';ctx.textAlign='center';ctx.fillText(S.hint,W/2,H-60);ctx.restore();}
  // overlay
  if(menu){drawMenu();}else if(S.state==='pause'){ctx.fillStyle='#000a';ctx.fillRect(0,0,W,H);ctx.textAlign='center';ctx.fillStyle='#fbbf24';ctx.font='700 34px system-ui';ctx.fillText('PAUSED',W/2,250);ctx.fillStyle='#8c97b5';ctx.font='13px system-ui';ctx.fillText('Press P or tap to resume',W/2,280);}else if(S.state!=='play'){ctx.fillStyle='#000b';ctx.fillRect(0,0,W,H);ctx.textAlign='center';
   const c=S.state==='won'?'#34d399':S.state==='lost'?'#f87171':'#fbbf24';ctx.fillStyle=c;ctx.font='700 34px system-ui';
