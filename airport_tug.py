@@ -51,11 +51,11 @@ const LV=[
   obs:[{w:100,h:18,x:260,y:178,ax:0,sp:0},{w:100,h:18,x:600,y:178,ax:0,sp:0}],
   obj:'Objective: Tow 3 aircraft to Gates A-C in 85s (night)',
   tip:'Night mode - follow runway lights and headlights around fixed barriers'},
- {name:'Storm Front',time:90,weather:true,slip:true,gates:[60,395,730],ac:[[130,455],[470,465],[820,455]],lanes:[{y:225,s:96,n:3},{y:305,s:-104,n:3},{y:385,s:110,n:3}],
+ {name:'Storm Front',time:90,weather:true,slip:true,emg:true,gates:[60,395,730],ac:[[130,455],[470,465],[820,455]],lanes:[{y:225,s:96,n:3},{y:305,s:-104,n:3},{y:385,s:110,n:3}],
   obs:[{w:120,h:18,x:300,y:158,ax:190,sp:.7},{w:120,h:18,x:660,y:158,ax:190,sp:.7,ph:3.14}],
   obj:'Objective: Tow 3 aircraft across 3 slick lanes in 90s',
   tip:'Bad weather - rain, fog, and slippery tarmac drift across 3 lanes'},
- {name:'Midnight Storm',time:105,night:true,weather:true,slip:true,gates:[30,255,480,705],ac:[[100,470],[330,470],[560,470],[790,470]],lanes:[{y:225,s:112,n:4},{y:310,s:-120,n:4},{y:395,s:128,n:4}],
+ {name:'Midnight Storm',time:105,night:true,weather:true,slip:true,emg:true,gates:[30,255,480,705],ac:[[100,470],[330,470],[560,470],[790,470]],lanes:[{y:225,s:112,n:4},{y:310,s:-120,n:4},{y:395,s:128,n:4}],
   obs:[{w:115,h:18,x:250,y:158,ax:185,sp:.9},{w:115,h:18,x:700,y:158,ax:185,sp:.9,ph:3.14},{w:16,h:36,x:210,y:450,ax:0,sp:0},{w:16,h:36,x:670,y:450,ax:0,sp:0}],
   obj:'Objective: Tow all 4 aircraft across 3 fast lanes in 105s',
   tip:'FINALE - night storm, slippery handling, fast traffic & sliding fences'}];
@@ -65,9 +65,11 @@ const lcv=document.createElement('canvas');lcv.width=W;lcv.height=H;const lctx=l
 const RAIN=Array.from({length:140},()=>({x:Math.random()*W,y:Math.random()*H,l:10+Math.random()*14,sp:380+Math.random()*160}));
 function load(i,keep){Li=i;const d=LV[i];if(!keep)total=0;
  S={d,tug:{x:480,y:505,a:-Math.PI/2,v:0,vx:0,vy:0},hook:null,t:0,score:total,state:'ready',msg:'',cd:0,flash:0,
+ emg:null,emgNext:d.emg?10+Math.random()*9:0,sirenT:0,sirenHi:true,
  ac:d.ac.map((p,k)=>({x:p[0],y:p[1],a:-Math.PI/2,park:false,id:k})),
  veh:d.lanes.flatMap(l=>Array.from({length:l.n},(_,k)=>({x:k*(W+120)/l.n,y:l.y,s:l.s,stop:0}))),
  obs:d.obs.map(o=>({...o,cx:o.x}))};}
+function laneBlocked(ly){const t=S.tug;return Math.abs(t.y-ly)<34||S.ac.some(a=>!a.park&&Math.abs(a.y-ly)<42);}
 function hit(cx,cy,r,x,y,w,h){const nx=cl(cx,x,x+w),ny=cl(cy,y,y+h);return Math.hypot(cx-nx,cy-ny)<r;}
 function push(c,r,x,y,w,h){const nx=cl(c.x,x,x+w),ny=cl(c.y,y,y+h);let dx=c.x-nx,dy=c.y-ny,d=Math.hypot(dx,dy);
  if(d>=r)return false;if(d<.01){dx=0;dy=-1;d=1;}c.x=nx+dx/d*r;c.y=ny+dy/d*r;return true;}
@@ -105,6 +107,16 @@ function update(dt){
   if(blk)v.stop+=dt;else{v.stop=Math.max(0,v.stop-dt*2);v.x+=v.s*dt;if(v.x>W+60)v.x=-60;if(v.x<-60)v.x=W+60;}
   S.maxStop=Math.max(S.maxStop,v.stop);});
  if(S.maxStop>4)end('lost','Traffic blocked too long!');else if(S.maxStop>2.5){warnT-=dt;if(warnT<=0){SFX.warn();warnT=.5;}}
+ if(d.emg){
+  if(!S.emg){S.emgNext-=dt;if(S.emgNext<=0){const li=Math.floor(Math.random()*d.lanes.length),l=d.lanes[li],dir=Math.sign(l.s);
+   S.emg={li,y:l.y,dir,x:dir>0?18:W-18,wait:5,run:false};S.sirenT=0;S.sirenHi=true;}}
+  else{const em=S.emg;S.sirenT-=dt;if(S.sirenT<=0){SFX.siren(S.sirenHi);S.sirenHi=!S.sirenHi;S.sirenT=.28;}
+   if(!em.run){em.wait-=dt;if(em.wait<=0){if(laneBlocked(em.y))return end('lost','Emergency lane not cleared in 5s!');em.run=true;em.x=em.dir>0?-32:W+32;}}
+   else{em.x+=em.dir*380*dt;
+    if(hit(t.x,t.y,14,em.x-28,em.y-12,56,24)||S.ac.some(a=>!a.park&&hit(a.x,a.y,26,em.x-28,em.y-12,56,24)))return end('lost','Blocked emergency vehicle!');
+    if(em.x>W+60||em.x<-60){S.emg=null;S.emgNext=16+Math.random()*10;}}
+  }
+ }
 }
 function cut(x,y,r,a){const g=lctx.createRadialGradient(x,y,r*.15,x,y,r);g.addColorStop(0,'rgba(0,0,0,'+(a||1)+')');g.addColorStop(1,'rgba(0,0,0,0)');lctx.fillStyle=g;lctx.beginPath();lctx.arc(x,y,r,0,7);lctx.fill();}
 function rr(x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r);}
@@ -133,6 +145,13 @@ function draw(){
  // vehicles
  S.veh.forEach(v=>{if(d.night||d.weather){const dir=Math.sign(v.s);ctx.fillStyle='rgba(254,240,138,.12)';ctx.beginPath();ctx.moveTo(v.x+dir*22,v.y);ctx.lineTo(v.x+dir*95,v.y-22);ctx.lineTo(v.x+dir*95,v.y+22);ctx.closePath();ctx.fill();}
   ctx.fillStyle=v.stop>0?'#fb923c':'#e2e8f0';rr(v.x-24,v.y-11,48,22,5);ctx.fill();ctx.fillStyle='#334155';ctx.fillRect(v.x+(v.s>0?10:-18),v.y-7,8,14);});
+ // emergency vehicle
+ if(S.emg){const em=S.emg,fl=Math.sin(clock*16)>0;
+  if(d.night||d.weather){ctx.fillStyle='rgba(254,240,138,.18)';ctx.beginPath();ctx.moveTo(em.x+em.dir*26,em.y);ctx.lineTo(em.x+em.dir*135,em.y-30);ctx.lineTo(em.x+em.dir*135,em.y+30);ctx.closePath();ctx.fill();}
+  ctx.fillStyle='#dc2626';rr(em.x-28,em.y-12,56,24,6);ctx.fill();ctx.fillStyle='#fff';ctx.fillRect(em.x-22,em.y-2,44,4);
+  ctx.fillStyle='#1e293b';ctx.fillRect(em.x+(em.dir>0?12:-20),em.y-8,8,16);
+  ctx.fillStyle=fl?'#ef4444':'#3b82f6';ctx.beginPath();ctx.arc(em.x-2,em.y-4,4,0,7);ctx.fill();
+  ctx.fillStyle=fl?'#3b82f6':'#ef4444';ctx.beginPath();ctx.arc(em.x-2,em.y+4,4,0,7);ctx.fill();}
  // aircraft
  S.ac.forEach(a=>plane(a,COL[a.id],a.park));
  if(S.hook){ctx.strokeStyle='#fbbf24';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(S.hook.x+Math.cos(S.hook.a)*40,S.hook.y+Math.sin(S.hook.a)*40);ctx.lineTo(t.x,t.y);ctx.stroke();}
@@ -151,6 +170,7 @@ function draw(){
   d.gates.forEach(g=>cut(g+GW/2,GY+GH/2,75,.55));
   S.ac.forEach(a=>cut(a.x,a.y,S.hook===a?72:46,S.hook===a?.72:.48));
   S.veh.forEach(v=>cut(v.x+Math.sign(v.s)*42,v.y,64,.62));
+  if(S.emg){cut(S.emg.x,S.emg.y,95,.9);cut(S.emg.x+S.emg.dir*75,S.emg.y,75,.75);}
   if(d.night)d.lanes.forEach(l=>{for(let x=24;x<W;x+=48){cut(x,l.y-25,22,.42);cut(x,l.y+25,22,.42);}});
   lctx.globalCompositeOperation='source-over';ctx.drawImage(lcv,0,0);
  }
@@ -171,6 +191,19 @@ function draw(){
    const fg=ctx.createRadialGradient(fx,fy,15,fx,fy,135);fg.addColorStop(0,'rgba(203,213,225,.09)');fg.addColorStop(1,'rgba(203,213,225,0)');
    ctx.fillStyle=fg;ctx.beginPath();ctx.arc(fx,fy,135,0,7);ctx.fill();}
  }
+ // flashing emergency lane warning
+ if(S.emg){const em=S.emg,fl=Math.sin(clock*16)>0;
+  ctx.fillStyle=fl?'rgba(239,68,68,.24)':'rgba(59,130,246,.24)';ctx.fillRect(0,em.y-26,W,52);
+  ctx.strokeStyle=fl?'#f87171':'#60a5fa';ctx.lineWidth=2;ctx.setLineDash([14,10]);
+  ctx.beginPath();ctx.moveTo(0,em.y-26);ctx.lineTo(W,em.y-26);ctx.moveTo(0,em.y+26);ctx.lineTo(W,em.y+26);ctx.stroke();ctx.setLineDash([]);
+  ctx.fillStyle=fl?'rgba(254,202,202,.7)':'rgba(191,219,254,.7)';ctx.font='800 15px system-ui';ctx.textAlign='center';
+  const ch=em.dir>0?'>>>':'<<<';for(let x=((clock*140*em.dir)%160+160)%160;x<W;x+=160)ctx.fillText(ch,x,em.y+5);
+  ctx.fillStyle=fl?'rgba(239,68,68,.95)':'rgba(37,99,235,.95)';
+  const msg=em.run?'EMERGENCY CROSSING LANE '+(em.li+1)+'!':'EMERGENCY IN LANE '+(em.li+1)+' - CLEAR IN '+Math.max(0,em.wait).toFixed(1)+'s!';
+  ctx.font='800 13px system-ui';const ew=ctx.measureText(msg).width+32;rr(W/2-ew/2,4,ew,24,12);ctx.fill();
+  ctx.strokeStyle='#fff';ctx.lineWidth=1.5;ctx.stroke();ctx.fillStyle='#fff';ctx.fillText(msg,W/2,20);
+  if(!em.run&&em.wait<2.5&&laneBlocked(em.y)&&fl){ctx.strokeStyle='rgba(239,68,68,.65)';ctx.lineWidth=8;ctx.strokeRect(4,4,W-8,H-8);}
+ }
  // HUD
  ctx.fillStyle='#0009';rr(10,H-46,W-20,36,10);ctx.fill();ctx.textAlign='left';ctx.fillStyle='#e8ecf8';ctx.font='600 14px system-ui';
  ctx.fillText('Level '+(Li+1)+'/'+LV.length+' - '+d.name,24,H-23);
@@ -181,7 +214,7 @@ function draw(){
  ctx.textAlign='right';ctx.font='11px system-ui';ctx.fillStyle='#8c97b5';ctx.fillText('TRAFFIC BLOCK',W-150,H-23);
  const m=cl((S.maxStop||0)/4,0,1);ctx.fillStyle='#26304a';rr(W-140,H-31,110,10,5);ctx.fill();ctx.fillStyle=m>.7?'#ef4444':m>.4?'#fbbf24':'#34d399';rr(W-140,H-31,Math.max(2,110*m),10,5);ctx.fill();
  if(S.flash>0){ctx.fillStyle='rgba(52,211,153,'+S.flash*.18+')';ctx.fillRect(0,0,W,H);}
- if(!menu&&S.state==='play'&&S.t<4){const a=cl((4-S.t)/.8,0,1);ctx.save();ctx.globalAlpha=a;ctx.font='600 13px system-ui';
+ if(!menu&&S.state==='play'&&S.t<4&&!S.emg){const a=cl((4-S.t)/.8,0,1);ctx.save();ctx.globalAlpha=a;ctx.font='600 13px system-ui';
   const tw=ctx.measureText(d.obj).width+28;ctx.fillStyle='rgba(10,14,23,.86)';rr(W/2-tw/2,4,tw,22,11);ctx.fill();
   ctx.strokeStyle='#fbbf2488';ctx.lineWidth=1;ctx.stroke();ctx.fillStyle='#fde68a';ctx.textAlign='center';ctx.fillText(d.obj,W/2,19);ctx.restore();}
  // overlay
@@ -202,7 +235,7 @@ function sparkle(x,y){for(let i=0;i<30;i++){const an=Math.random()*6.28,sp=40+Ma
 function aud(){if(AC){if(AC.state==='suspended')AC.resume();return;}try{AC=new(window.AudioContext||window.webkitAudioContext)();eng=AC.createOscillator();eg=AC.createGain();eng.type='sawtooth';eng.frequency.value=50;eg.gain.value=0;eng.connect(eg);eg.connect(AC.destination);eng.start();}catch(e){AC=null;}}
 function tone(f,d,ty,vol,sl){if(!AC||muted)return;const o=AC.createOscillator(),g=AC.createGain(),n=AC.currentTime;o.type=ty||'square';o.frequency.setValueAtTime(f,n);if(sl)o.frequency.exponentialRampToValueAtTime(sl,n+d);g.gain.setValueAtTime(vol||.08,n);g.gain.exponentialRampToValueAtTime(.001,n+d);o.connect(g);g.connect(AC.destination);o.start();o.stop(n+d);}
 const seq=(fs,d,ty,v,gap)=>fs.forEach((f,i)=>setTimeout(()=>tone(f,d,ty,v),i*gap));
-const SFX={hook:()=>tone(520,.08,'square',.07),free:()=>tone(320,.1,'square',.07),bump:()=>tone(140,.25,'sawtooth',.12,50),park:()=>seq([523,659,784,1047],.18,'triangle',.1,90),warn:()=>tone(880,.12,'square',.05),win:()=>setTimeout(()=>seq([392,523,659,784],.25,'triangle',.1,140),500),lose:()=>tone(300,.7,'sawtooth',.1,60)};
+const SFX={hook:()=>tone(520,.08,'square',.07),free:()=>tone(320,.1,'square',.07),bump:()=>tone(140,.25,'sawtooth',.12,50),park:()=>seq([523,659,784,1047],.18,'triangle',.1,90),warn:()=>tone(880,.12,'square',.05),siren:hi=>tone(hi?760:540,.24,'sawtooth',.055,hi?920:470),win:()=>setTimeout(()=>seq([392,523,659,784],.25,'triangle',.1,140),500),lose:()=>tone(300,.7,'sawtooth',.1,60)};
 function hum(){const on=!muted&&!menu&&S.state==='play',spd=Math.hypot(S.tug.vx||0,S.tug.vy||0)||Math.abs(S.tug.v);eg.gain.value=on?.012+.03*spd/165:0;eng.frequency.value=45+spd*.5;}
 function mute(){muted=!muted;document.getElementById('mu').textContent='Sound: '+(muted?'Off':'On');}
 function pause(){if(S.state==='play')S.state='pause';else if(S.state==='pause')S.state='play';}
